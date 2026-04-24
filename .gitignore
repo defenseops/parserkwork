@@ -1,0 +1,7 @@
+venv/
+.env
+session.json
+seen_orders.json
+*.png
+__pycache__/
+*.pyc
