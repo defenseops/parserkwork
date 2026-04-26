@@ -11,9 +11,10 @@ KWORK_PASSWORD = os.getenv("KWORK_PASSWORD")
 KEYWORDS = [k.strip().lower() for k in os.getenv("KEYWORDS", "").split(",") if k.strip()]
 EXCLUDE_KEYWORDS = [k.strip().lower() for k in os.getenv("EXCLUDE_KEYWORDS", "").split(",") if k.strip()]
 MIN_BUDGET = int(os.getenv("MIN_BUDGET", "0"))
+PAGES_TO_PARSE = int(os.getenv("PAGES_TO_PARSE", "3"))
 
 SESSION_FILE = "session.json"
-PROJECTS_URL = "https://kwork.ru/projects?c=41"
+PROJECTS_URL = "https://kwork.ru/projects?c=11"
 
 
 async def do_login(page: Page, context: BrowserContext):
@@ -64,15 +65,7 @@ def matches_filters(title: str, description: str) -> bool:
     return any(word in text for word in KEYWORDS)
 
 
-async def fetch_orders(page: Page, context: BrowserContext) -> list[dict]:
-    await open_projects_page(page, context)
-
-    try:
-        await page.wait_for_selector(".want-card", timeout=15000)
-    except Exception:
-        print("Карточки заказов не найдены на странице.")
-        return []
-
+async def parse_cards(page: Page) -> list[dict]:
     cards = await page.query_selector_all(".want-card")
     orders = []
 
@@ -116,6 +109,32 @@ async def fetch_orders(page: Page, context: BrowserContext) -> list[dict]:
             continue
 
     return orders
+
+
+async def fetch_orders(page: Page, context: BrowserContext) -> list[dict]:
+    all_orders = []
+
+    for pg in range(1, PAGES_TO_PARSE + 1):
+        url = f"{PROJECTS_URL}&page={pg}"
+        await page.goto(url)
+
+        if "/login" in page.url:
+            if os.path.exists(SESSION_FILE):
+                os.remove(SESSION_FILE)
+            await do_login(page, context)
+            await page.goto(url)
+
+        try:
+            await page.wait_for_selector(".want-card", timeout=15000)
+        except Exception:
+            print(f"Страница {pg}: карточки не найдены, пропускаю.")
+            break
+
+        orders = await parse_cards(page)
+        all_orders.extend(orders)
+        print(f"Страница {pg}: найдено {len(orders)} новых подходящих заказов.")
+
+    return all_orders
 
 
 async def check_new_orders() -> list[dict]:
